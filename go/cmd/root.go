@@ -9,11 +9,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-const (
-	defaultPort    = 8000
-	defaultDatalog = "AAAAAAAAAA"
-	defaultSerial  = "1234567890"
-)
+const defaultPort = 8000
 
 var rootCmd = &cobra.Command{
 	Use:   "lux",
@@ -36,11 +32,19 @@ func init() {
 	rootCmd.PersistentFlags().String("host", "", "dongle IP address (env: LUX_HOST) [required]")
 	rootCmd.PersistentFlags().Int("port", defaultPort, "dongle TCP port (env: LUX_PORT)")
 
+	// Serial overrides. Empty (the default) means: learn the datalog and
+	// inverter serials from the first broadcast frames after connecting.
+	// Set them explicitly only if autodetection is unreliable on your unit.
+	rootCmd.PersistentFlags().String("datalog", "", "datalogger serial override (env: LUX_DATALOG; default: autodetect)")
+	rootCmd.PersistentFlags().String("serial", "", "inverter serial override (env: LUX_SERIAL; default: autodetect)")
+
 	// Bind env vars with LUX_ prefix
 	viper.SetEnvPrefix("LUX")
 	viper.AutomaticEnv()
 	viper.BindPFlag("host", rootCmd.PersistentFlags().Lookup("host"))
 	viper.BindPFlag("port", rootCmd.PersistentFlags().Lookup("port"))
+	viper.BindPFlag("datalog", rootCmd.PersistentFlags().Lookup("datalog"))
+	viper.BindPFlag("serial", rootCmd.PersistentFlags().Lookup("serial"))
 
 	rootCmd.SilenceUsage = true
 	rootCmd.SilenceErrors = true
@@ -52,7 +56,7 @@ func newClient(cmd *cobra.Command) (*lux.Client, error) {
 		return nil, fmt.Errorf("--host or LUX_HOST is required")
 	}
 	port := viper.GetInt("port")
-	client := lux.NewClient(host, port, defaultDatalog, defaultSerial)
+	client := lux.NewClient(host, port, viper.GetString("datalog"), viper.GetString("serial"))
 	if err := client.Connect(); err != nil {
 		return nil, fmt.Errorf("connect to %s:%d: %w", host, port, err)
 	}
