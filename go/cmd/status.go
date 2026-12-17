@@ -104,18 +104,6 @@ func getHolding(client *lux.Client, reg uint16) uint16 {
 	return v
 }
 
-func fmtInput(client *lux.Client, reg uint16) string {
-	v, ok := client.GetInput(reg)
-	if !ok {
-		return "?"
-	}
-	def, ok := lux.GetRegisterDef("input", reg)
-	if !ok {
-		return fmt.Sprintf("%d", v)
-	}
-	return def.FormatValueOnly(v)
-}
-
 func printStatusText(client *lux.Client) {
 	// Status & modes
 	statusRaw := getInput(client, 0)

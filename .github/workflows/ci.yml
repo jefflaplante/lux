@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Every job goes through the make targets that `make ci` runs locally. The
+# Go module is in go/.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: go
+
+jobs:
+  build-and-test:
+    name: build, gofmt, vet, race tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # `git describe` feeds the version the build embeds.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 'go/go.mod'
+          cache-dependency-path: 'go/go.sum'
+
+      - name: Build
+        run: make build
+
+      - name: gofmt
+        run: make fmt-check
+
+      - name: Vet
+        run: make vet
+
+      # The tests talk to a fake dongle on localhost and temp directories:
+      # nothing reaches an inverter.
+      - name: Test (race)
+        run: make test-race
+
+  staticcheck:
+    name: staticcheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # The pinned staticcheck needs a newer Go than go.mod names.
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: 'stable'
+          cache-dependency-path: 'go/go.sum'
+
+      - name: staticcheck
+        run: make staticcheck

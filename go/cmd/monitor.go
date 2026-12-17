@@ -49,7 +49,8 @@ func runMonitor(cmd *cobra.Command, args []string) error {
 		}()
 	}
 
-	listenErr := client.Listen(func(pkt *lux.Packet) {
+	// Listen returns when the connection closes, always with an error.
+	_ = client.Listen(func(pkt *lux.Packet) {
 		ts := time.Now().Format("15:04:05.000")
 
 		if pkt.TCPFunction == lux.FuncHeartbeat {
@@ -144,7 +145,7 @@ func runMonitor(cmd *cobra.Command, args []string) error {
 		fmt.Println()
 	})
 
-	if listenErr != nil && !jsonFlag {
+	if !jsonFlag {
 		fmt.Printf("\nDone.\n")
 	}
 	return nil

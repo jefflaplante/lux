@@ -292,11 +292,10 @@ func runPublish(cmd *cobra.Command, args []string) error {
 		default:
 		}
 
-		if listenErr != nil {
-			log.errorf("inverter connection lost", listenErr)
-			pub.publishOnline()
-			log.status("Reconnecting...")
-		}
+		// Listen only returns with an error.
+		log.errorf("inverter connection lost", listenErr)
+		pub.publishOnline()
+		log.status("Reconnecting...")
 	}
 }
 

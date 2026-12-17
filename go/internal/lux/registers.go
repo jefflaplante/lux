@@ -143,7 +143,7 @@ func (r RegisterDef) formatBitmask(raw uint16) string {
 	if len(flags) == 0 {
 		return "(none)"
 	}
-	return fmt.Sprintf("%s", strings.Join(flags, ", "))
+	return strings.Join(flags, ", ")
 }
 
 // formatStatus returns a human-readable inverter status string.
