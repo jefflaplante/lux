@@ -18,7 +18,9 @@ The library handles the LuxPower wire protocol (TCP framing around Modbus RTU). 
 
 ## Status
 
-**Phase: Research & Design** — protocol fully reverse-engineered from lxp-bridge source.
+**Working.** The `lux` CLI reads and writes the inverter, `lux publish` streams
+to MQTT in Solar Assistant's format, and `lux conduit` serves it as a Conduit
+plugin (read only unless the owner turns writes on). See `go/README.md`.
 
 ### Breaking changes
 

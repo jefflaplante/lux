@@ -168,6 +168,53 @@ HEALTHCHECK --interval=30s --timeout=5s \
   CMD mosquitto_sub -h mqtt -t "lux/inverter_1/online/state" -C 1 | grep -q true
 ```
 
+### Conduit plugin
+
+`lux conduit` serves lux as a Conduit plugin, built on
+[aegis-plugin-sdk](https://github.com/jefflaplante/aegis-plugin-sdk). Every
+other command, `lux publish` included, works as before; the plugin is an
+extra way in, not a replacement.
+
+The gateway's timer calls `sample` once a minute: it reads the inverter and
+keeps the reading and two days of samples in `~/.local/share/lux` (or
+`$LUX_DIR`). The tiles draw from that, so drawing a tile never opens a
+connection to the dongle, and `lux publish` keeps its own.
+
+| Tool | Who | What |
+|------|-----|------|
+| `status` | agent, owner, devices | Solar, battery and grid now, and today's kWh. Answers from the last minute's reading; `fresh: true` reads the inverter. |
+| `schedules` | agent, owner, devices | AC charge, charge priority and forced discharge windows, and which is in charge now. |
+| `read` | agent, owner, devices | Raw registers: `i33`, `h21`, `i28-i30` or a name. |
+| `sample` | the timer | Reads the inverter for the tiles. |
+| `paths` | anyone | Where lux keeps its files. |
+
+Tiles: `now` (battery, solar, grid), `today` (the day's kWh and charts of
+solar and battery) and `schedules`.
+
+A gateway entry that puts them on a page of their own:
+
+```json
+{
+  "name": "lux",
+  "path": "/home/jules/.local/bin/lux",
+  "env": {"LUX_HOST": "10.1.66.104"},
+  "tiles": ["now", "today", "schedules"],
+  "page": "Energy",
+  "tick": {"tool": "sample", "every_seconds": 60}
+}
+```
+
+**Writes are off.** With `LUX_PLUGIN_WRITES=1` in the entry's `env`, the
+plugin also offers `set_mode` (switch a schedule kind on or off) and
+`set_schedule` (one window, power and SOC limit). Both are the owner's own:
+a tap or the command line, never the agent. They go through lux's write
+allowlist, refuse to clear a grid protection bit, re-read before writing,
+read back after, and allow 10 writes a minute and 30 an hour across calls,
+each one logged in `writes.jsonl` beside the readings. The agent's
+description of the plugin does not mention them. Note that a tool the
+manifest offers is listed to the model even when it refuses the agent, so
+keep the variable off in an entry the agent uses until that changes.
+
 ---
 
 ## Environment Variables
