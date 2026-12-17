@@ -1,28 +1,118 @@
-# EG4 Modbus — Direct Inverter Control for Conduit
+# lux
 
-A Go library and Conduit skill for direct Modbus communication with the EG4 18kPV inverter via the WiFi dongle's TCP port 8000.
-
-## Goal
-
-Read and write inverter registers — battery charge/discharge schedules, modes, power limits — without depending on SolarAssistant, lxp-bridge, or the EG4 cloud.
-
-## Architecture
+Direct control of an EG4 18kPV inverter over the LuxPower TCP protocol,
+through the WiFi dongle's port 8000. No Solar Assistant, lxp-bridge or EG4
+cloud in the path.
 
 ```
-CLI / Library
-  └── eg4-modbus Go library
-        └── TCP:8000 → WiFi Dongle → RS485/Modbus RTU → EG4 18kPV Inverter
+lux (CLI, MQTT publisher, Conduit plugin)
+  └── TCP :8000 → WiFi dongle → RS485 / Modbus RTU → EG4 18kPV
 ```
 
-The library handles the LuxPower wire protocol (TCP framing around Modbus RTU). The Conduit skill exposes high-level actions like `set_charge_schedule`, `get_battery_status`, `set_mode`.
+One Go binary, `lux`, does three jobs:
 
-## Status
+| Job | Command | What it is for |
+|-----|---------|----------------|
+| Command line | `lux status`, `lux schedules`, `lux read`, `lux set-mode`, `lux set-schedule`, … | Reading and changing the inverter by hand. |
+| MQTT service | `lux publish` | A long-running service that streams the inverter to MQTT in Solar Assistant's topic format, for Home Assistant and anything else on the broker. |
+| Conduit plugin | `lux conduit` | Tools for the agent and an Energy page of tiles in Aegis. |
 
-**Working.** The `lux` CLI reads and writes the inverter, `lux publish` streams
-to MQTT in Solar Assistant's format, and `lux conduit` serves it as a Conduit
-plugin (read only unless the owner turns writes on). See `go/README.md`.
+They share the protocol library and run side by side: the plugin and the
+command line open short connections to the dongle while `lux publish` keeps
+its own.
 
-### Breaking changes
+## Quick start
+
+```bash
+cd go
+make build                      # bin/lux
+export LUX_HOST=192.168.1.100   # the dongle
+bin/lux status
+bin/lux schedules
+```
+
+[go/README.md](go/README.md) has every command, flag and environment
+variable, the MQTT topics, and a systemd unit for `lux publish`.
+
+## Conduit plugin
+
+The gateway runs `lux conduit manifest|call <tool>|view <name>`, built on
+[aegis-plugin-sdk](https://github.com/jefflaplante/aegis-plugin-sdk).
+
+| Tool | Who may call it | What it does |
+|------|-----------------|--------------|
+| `status` | agent, owner, devices | Solar, battery and grid now, and today's kWh. Answers from the last minute's reading; `fresh: true` reads the inverter. |
+| `schedules` | agent, owner, devices | AC charge, charge priority and forced discharge windows, and which one is in charge now. |
+| `read` | agent, owner, devices | Raw registers: `i33`, `h21`, `i28-i30`, or a register's name. |
+| `sample` | the gateway's timer | Reads the inverter and keeps the reading for the tiles. |
+| `paths` | anyone | Where lux keeps its files. |
+
+Tiles: `now` (battery, solar, grid), `today` (the day's kWh, with charts of
+solar and battery charge by half hour) and `schedules`. They draw only from
+the kept readings, so drawing a tile never talks to the dongle.
+
+A gateway entry that gives them a page of their own:
+
+```json
+{
+  "name": "lux",
+  "path": "/home/jules/.local/bin/lux",
+  "env": {"LUX_HOST": "10.1.66.104"},
+  "tiles": ["now", "today", "schedules"],
+  "page": "Energy",
+  "tick": {"tool": "sample", "every_seconds": 60}
+}
+```
+
+### Writes
+
+The plugin only reads unless `LUX_PLUGIN_WRITES=1` is in the entry's `env`.
+Then it also offers `set_mode` (switch a schedule kind on or off) and
+`set_schedule` (one window, with power and SOC limit). Both are the owner's
+own: a tap or the command line, never the agent. They go through lux's
+write allowlist, refuse to clear a grid protection bit, re-read the
+registers before writing and read them back after, and allow 10 writes a
+minute and 30 an hour. The agent's description of the plugin does not
+mention them.
+
+Conduit lists every tool a manifest offers to the model, even one that
+refuses the agent, so keep the variable off in an entry the agent uses.
+
+## What the plugin keeps
+
+There is no database. The plugin keeps two files in `~/.local/share/lux`
+(or `$LUX_DIR`, or `--dir`):
+
+| File | What is in it |
+|------|---------------|
+| `plugin.json` | The last full reading, the last failed read and its error, and one sample per timer run for the last 48 hours: time, solar W, battery W (+ charging), grid W (+ importing) and battery %. About 2,900 samples, rewritten on each run. |
+| `writes.jsonl` | One line per write attempt, kept for the rate limit and as a log: time, who, which tool, each register's old and new value, and whether it worked. |
+
+The samples are there to draw today's charts, not to keep history. For a
+long time series, `lux publish` already sends every reading to MQTT, where
+Home Assistant's recorder or any other store can keep it.
+
+## Development
+
+```bash
+cd go
+make ci        # build, gofmt, vet, staticcheck and the race tests, as CI runs them
+```
+
+The tests talk to a fake dongle on localhost (`internal/luxtest`) and to
+temporary directories; nothing reaches an inverter. GitHub runs the same
+targets on pushes and pull requests to `main`.
+
+| Path | What is there |
+|------|---------------|
+| `go/cmd` | The commands. |
+| `go/internal/lux` | The protocol: framing, CRC, registers, the write allowlist. |
+| `go/internal/energy` | One read of the inverter as plain figures, and the paced, verified write the plugin uses. |
+| `go/internal/luxplugin` | The Conduit plugin. |
+| `go/internal/luxtest` | The fake dongle. |
+| `python/` | Capture and decode scripts used while reverse-engineering the protocol. |
+
+## Breaking changes
 
 - **`lux write` / `set-mode` / `set-schedule`: a declined or non-interactive
   confirmation now exits nonzero** (`cancelled at confirmation prompt`).
@@ -33,8 +123,9 @@ plugin (read only unless the owner turns writes on). See `go/README.md`.
   published topic.** Blocks with no topic mapping are exempt by definition.
   (`--stale-threshold 0` still disables the detector entirely.)
 
-## Key Documents
+## Documents
 
-- `PROTOCOL.md` — Full wire protocol specification
-- `REGISTERS.md` — Register map with read/write capabilities
-- `DESIGN.md` — Implementation plan and phasing
+- [PROTOCOL.md](PROTOCOL.md): the wire protocol.
+- [REGISTERS.md](REGISTERS.md): the register map, with what can be written.
+- [DESIGN.md](DESIGN.md): how the CLI is built.
+- [CORRELATION.md](CORRELATION.md): register values checked against Solar Assistant.
