@@ -34,6 +34,25 @@ bin/lux schedules
 [go/README.md](go/README.md) has every command, flag and environment
 variable, the MQTT topics, and a systemd unit for `lux publish`.
 
+## Install on the server
+
+From `go/`, as the user Conduit runs as:
+
+```bash
+make install            # lux to ~/.local/bin, used by you, the plugin and the service
+make install-service     # the lux publish user service; first time, edit ~/.config/lux/publish.env
+make deploy             # after a pull: install the new lux and restart the service
+make status             # or: make logs, make restart, make uninstall-service
+```
+
+The service is a systemd user unit, [deploy/lux-publish.service](deploy/lux-publish.service),
+with its settings (dongle, broker, prefix) in `~/.config/lux/publish.env`,
+started from [deploy/publish.env.example](deploy/publish.env.example). A
+user unit runs at boot only with lingering on: `loginctl enable-linger
+$USER`. If `lux publish` already runs as a system unit
+(`/etc/systemd/system/lux-publish.service`), stop and disable that one
+first, or both will publish.
+
 ## Conduit plugin
 
 The gateway runs `lux conduit manifest|call <tool>|view <name>`, built on
@@ -51,18 +70,19 @@ Tiles: `now` (battery, solar, grid), `today` (the day's kWh, with charts of
 solar and battery charge by half hour) and `schedules`. They draw only from
 the kept readings, so drawing a tile never talks to the dongle.
 
-A gateway entry that gives them a page of their own:
+The entry for Conduit's config is
+[deploy/conduit-plugin.json](deploy/conduit-plugin.json) (`make
+conduit-stanza` prints it). Put the dongle's address in `LUX_HOST`, then
+check and load it:
 
-```json
-{
-  "name": "lux",
-  "path": "/home/jules/.local/bin/lux",
-  "env": {"LUX_HOST": "10.1.66.104"},
-  "tiles": ["now", "today", "schedules"],
-  "page": "Energy",
-  "tick": {"tool": "sample", "every_seconds": 60}
-}
+```bash
+conduit plugins list               # loads lux the way the gateway does
+conduit plugins call lux status    # one tool, by hand
+conduit config accept              # then restart the gateway
 ```
+
+The gateway runs lux fresh for every call, so a new binary is used at once;
+restart the gateway only when the tools or tiles change.
 
 ### Writes
 

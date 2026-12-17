@@ -131,6 +131,11 @@ The publish command automatically reconnects to the inverter with exponential ba
 
 ### Running as a Service
 
+`make install-service` installs `lux publish` as a systemd user service
+(`../deploy/lux-publish.service`, settings in `~/.config/lux/publish.env`);
+`make deploy` installs a new build and restarts it. See the top-level
+README. A system unit, if you prefer one:
+
 **systemd** (`/etc/systemd/system/lux-publish.service`):
 
 ```ini
@@ -191,18 +196,8 @@ connection to the dongle, and `lux publish` keeps its own.
 Tiles: `now` (battery, solar, grid), `today` (the day's kWh and charts of
 solar and battery) and `schedules`.
 
-A gateway entry that puts them on a page of their own:
-
-```json
-{
-  "name": "lux",
-  "path": "/home/jules/.local/bin/lux",
-  "env": {"LUX_HOST": "10.1.66.104"},
-  "tiles": ["now", "today", "schedules"],
-  "page": "Energy",
-  "tick": {"tool": "sample", "every_seconds": 60}
-}
-```
+The gateway entry is in `../deploy/conduit-plugin.json`; `make
+conduit-stanza` prints it.
 
 **Writes are off.** With `LUX_PLUGIN_WRITES=1` in the entry's `env`, the
 plugin also offers `set_mode` (switch a schedule kind on or off) and

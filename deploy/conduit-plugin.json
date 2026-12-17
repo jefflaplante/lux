@@ -1,0 +1,17 @@
+{
+  "plugins": {
+    "entries": [
+      {
+        "name": "lux",
+        "path": "~/.local/bin/lux",
+        "env": {
+          "LUX_HOST": "192.168.1.100"
+        },
+        "tiles": ["now", "today", "schedules"],
+        "page": "Energy",
+        "tick": {"tool": "sample", "every_seconds": 60},
+        "timeout_seconds": 30
+      }
+    ]
+  }
+}

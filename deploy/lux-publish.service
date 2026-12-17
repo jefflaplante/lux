@@ -1,0 +1,21 @@
+# lux publish as a systemd user service: the inverter streamed to MQTT in
+# Solar Assistant's topic format. `make install-service` (in go/) puts it
+# in ~/.config/systemd/user and the settings in ~/.config/lux/publish.env.
+#
+# A user service runs at boot only with lingering on:
+#   loginctl enable-linger "$USER"
+
+[Unit]
+Description=lux publish: EG4 inverter to MQTT (Solar Assistant format)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/lux/publish.env
+ExecStart=%h/.local/bin/lux publish --quiet
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
