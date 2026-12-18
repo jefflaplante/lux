@@ -44,17 +44,24 @@ scripts/upgrade.sh --dry-run    # what it found and what it would do
 scripts/upgrade.sh              # or: make -C go upgrade
 ```
 
-It finds the systemd unit (system or user) whose command is `lux ...
-publish`, reads the binary, flags and `LUX_*` settings it uses (from
-`Environment=`, `EnvironmentFile=` and the command line), builds this
-checkout, swaps the new binary in at the path the unit already runs and at
-`~/.local/bin/lux` for the Conduit plugin, keeping the old one as
-`<path>.prev`, and restarts the unit. If the unit does not stay up it puts
-the old binary back and shows the log. The unit file and its settings are
-not touched. Last, it prints the Conduit entry filled in with the dongle
-address the service uses. `--binary PATH` installs a lux built elsewhere;
-`--unit NAME` picks the unit when it finds several; `--no-restart` leaves
-the service on the old binary until you restart it.
+It finds the running systemd unit (system or user) whose command is `lux
+... publish`, also when a shell wraps it (`bash -c '...'`), and the lux
+binary in that command, following symlinks to the real file. It stops if
+that file is not named `lux`, is not a compiled program, or does not answer
+`lux publish --help`, and if two publishers are running. It reads the
+settings the unit uses (`Environment=`, `EnvironmentFile=`, and the flags,
+with `${VAR}` resolved from the files), runs `go vet`, `go test` and `go
+build`, and checks that the new binary accepts every flag the unit passes.
+Then it backs up the binary as `<path>.prev-<timestamp>`, asks, and renames
+the new one over it (symlinks are kept). It asks again, restarts the unit,
+and watches it for its restart delay plus 10 seconds. The unit has to be
+active on one process, running the new file byte for byte, and logging
+`published`. If any of that fails, the old binary goes back and the unit
+restarts on it. The unit file and its settings are not touched. Last, it
+prints the Conduit entry with the dongle address the service uses.
+`--binary PATH` installs a lux built elsewhere; `--unit [system:|user:]NAME`
+picks the unit; `--no-restart` leaves the service on the old binary until
+you restart it; `--yes` skips the questions.
 
 ## Install on the server
 
