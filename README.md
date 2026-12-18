@@ -65,22 +65,37 @@ you restart it; `--yes` skips the questions.
 
 ## Install on the server
 
-For a new install, from `go/`, as the user Conduit runs as:
+For a new install, from `go/`, as the user Conduit runs as, on a machine
+where no unit runs `lux publish` yet:
 
 ```bash
 make install            # lux to ~/.local/bin, used by you, the plugin and the service
-make install-service     # the lux publish user service; first time, edit ~/.config/lux/publish.env
-make deploy             # after a pull: install the new lux and restart the service
-make status             # or: make logs, make restart, make uninstall-service
+make install-service    # the lux publish user service and ~/.config/lux/publish.env
 ```
 
-The service is a systemd user unit, [deploy/lux-publish.service](deploy/lux-publish.service),
-with its settings (dongle, broker, prefix) in `~/.config/lux/publish.env`,
-started from [deploy/publish.env.example](deploy/publish.env.example). A
-user unit runs at boot only with lingering on: `loginctl enable-linger
-$USER`. If `lux publish` already runs as a system unit
-(`/etc/systemd/system/lux-publish.service`), stop and disable that one
-first, or both will publish.
+`install-service` writes `publish.env` from
+[deploy/publish.env.example](deploy/publish.env.example) and does not enable
+the unit while that file still holds the example settings: set the dongle,
+broker and prefix, then `systemctl --user enable --now lux-publish.service`.
+A user unit runs at boot only with lingering on: `loginctl enable-linger
+$USER`.
+
+After that, and on a machine where lux publish already runs as a system or
+user unit of its own:
+
+```bash
+make upgrade            # after a pull: scripts/upgrade.sh (make deploy is the same)
+make status             # or: make logs, make restart
+```
+
+`status`, `logs` and `restart` act on the unit `scripts/upgrade.sh --find`
+names: the one that runs `lux publish`, system or user, with sudo for a
+system unit. They stop when no single one does. `install` and
+`install-service` stop when any unit runs lux publish, so they cannot add a
+second publisher or replace a running service's binary unchecked; `install`
+also never replaces a symlink, and keeps the old binary as
+`lux.prev-<timestamp>`. `uninstall-service` removes only the user unit
+`install-service` made, and keeps its file as `lux-publish.service.removed-<timestamp>`.
 
 ## Conduit plugin
 

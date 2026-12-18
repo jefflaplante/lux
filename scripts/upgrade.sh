@@ -36,6 +36,15 @@
 #   --unit NAME   the unit to upgrade; system:NAME or user:NAME picks a scope
 #   --binary PATH install this lux instead of building one (no Go needed)
 #
+# Usage: scripts/upgrade.sh --find | --list
+#   --find        print the unit that runs lux publish as "system NAME" or
+#                 "user NAME": the running one, or the only one there is.
+#                 Exits 1, saying why, when there is none or no single one.
+#   --list        print every unit that runs lux publish, one per line:
+#                 "SCOPE NAME ACTIVE-STATE ENABLED-STATE"; nothing when none.
+#   Both change nothing and write their messages to stderr. The Makefile
+#   uses them so that it and this script always agree on the unit.
+#
 # LUX_UPGRADE_WAIT=SECONDS sets how long to watch the unit after the restart
 # (default: the unit's RestartSec plus 10).
 
@@ -43,7 +52,7 @@ set -euo pipefail
 umask 022
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dry=0 yes=0 restart=1 tests=1 unit_arg="" prebuilt=""
+dry=0 yes=0 restart=1 tests=1 unit_arg="" prebuilt="" mode=upgrade
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--dry-run) dry=1 ;;
@@ -52,6 +61,8 @@ while [ $# -gt 0 ]; do
 	--skip-tests) tests=0 ;;
 	--unit) unit_arg="${2:?--unit needs a name}"; shift ;;
 	--binary) prebuilt="${2:?--binary needs a path}"; shift ;;
+	--find) mode=find ;;
+	--list) mode=list ;;
 	-h | --help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "upgrade: unknown argument $1 (see --help)" >&2; exit 2 ;;
 	esac
@@ -98,7 +109,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-[ "$dry" = 1 ] && printf 'DRY RUN: this finds, builds and checks; it changes nothing.\n'
+# --find and --list answer on stdout; everything else they say goes to stderr.
+if [ "$mode" != upgrade ]; then exec 3>&1 1>&2; fi
+[ "$dry" = 1 ] && [ "$mode" = upgrade ] && printf 'DRY RUN: this finds, builds and checks; it changes nothing.\n'
 
 # --- 1. Find the unit ----------------------------------------------------------
 
@@ -113,6 +126,8 @@ fi
 
 section "Find the unit that runs lux publish"
 cands=()
+declare -A ustate=() uen=()
+add_cand() { cands+=("$1 $2"); ustate["$1 $2"]="$3"; uen["$1 $2"]="$4"; }
 for s in system user; do
 	if ! list="$(sctl "$s" list-unit-files --type=service --no-legend 2>/dev/null)"; then
 		warn "cannot reach the $s service manager from here, so $s units are not checked"
@@ -121,9 +136,10 @@ for s in system user; do
 			for f in "$HOME"/.config/systemd/user/*.service; do
 				[ -f "$f" ] && grep -Eq 'lux[^ ]* +publish' "$f" || continue
 				n="$(basename "$f")" en="disabled"
-				ls "$HOME"/.config/systemd/user/*.wants/"$n" >/dev/null 2>&1 && en="ENABLED"
+				ls "$HOME"/.config/systemd/user/*.wants/"$n" >/dev/null 2>&1 && en="enabled"
 				say "user unit file $f runs lux publish ($en; running or not is unknown)"
-				[ "$en" = ENABLED ] && warn "it is enabled: it starts at login/boot as a second publisher"
+				[ "$en" = enabled ] && warn "it is enabled: it starts at login/boot as a second publisher"
+				add_cand user "$n" unknown "$en"
 			done
 		fi
 		continue
@@ -131,7 +147,8 @@ for s in system user; do
 	mapfile -t names < <(awk '$1 != "" && $1 !~ /@\.service$/ {print $1}' <<<"$list")
 	[ "${#names[@]}" -gt 0 ] || continue
 	while read -r id; do
-		[ -n "$id" ] && cands+=("$s $id")
+		[ -n "$id" ] || continue
+		add_cand "$s" "$id" "$(prop "$s" "$id" ActiveState)" "$(sctl "$s" is-enabled "$id" 2>/dev/null || true)"
 	done < <(sctl "$s" show -p Id -p ExecStart "${names[@]}" 2>/dev/null | awk '
 		/^Id=/ { id = substr($0, 4) }
 		/^ExecStart=/ && /argv\[\]=[^;]*lux[^;]* publish/ { hit = 1 }
@@ -139,13 +156,16 @@ for s in system user; do
 		END { if (hit) print id }')
 done
 
+if [ "$mode" = list ]; then
+	for c in "${cands[@]}"; do printf '%s %s %s\n' "$c" "${ustate[$c]:-unknown}" "${uen[$c]:-unknown}" >&3; done
+	exit 0
+fi
 [ "${#cands[@]}" -gt 0 ] || die "no unit runs lux publish here. For a new install: make -C \"$repo/go\" install-service"
 
 active=() pick=()
 for c in "${cands[@]}"; do
 	read -r s n <<<"$c"
-	st="$(prop "$s" "$n" ActiveState)"
-	en="$(sctl "$s" is-enabled "$n" 2>/dev/null || true)"
+	st="${ustate[$c]}" en="${uen[$c]}"
 	say "found $s unit $n: $st, ${en:-enabled state unknown}"
 	[ "$st" = active ] && active+=("$c")
 	if [ -n "$want_name" ] && [ "$n" = "$want_name" ] && { [ -z "$want_scope" ] || [ "$s" = "$want_scope" ]; }; then
@@ -153,6 +173,14 @@ for c in "${cands[@]}"; do
 	fi
 done
 [ "${#active[@]}" -le 1 ] || die "${#active[@]} lux publish units are running: two publishers on one broker. Stop one first."
+if [ "$mode" = find ]; then
+	if [ "${#active[@]}" -eq 1 ]; then chosen="${active[0]}"
+	elif [ "${#active[@]}" -eq 0 ] && [ "${#cands[@]}" -eq 1 ]; then chosen="${cands[0]}"
+	else die "${#cands[@]} units run lux publish and none is running: there is no single one to pick"
+	fi
+	printf '%s\n' "$chosen" >&3
+	exit 0
+fi
 if [ -n "$want_name" ]; then
 	[ "${#pick[@]}" -eq 1 ] || die "--unit $unit_arg matches ${#pick[@]} of the units above; use system:NAME or user:NAME"
 	chosen="${pick[0]}"

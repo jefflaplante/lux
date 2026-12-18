@@ -132,9 +132,10 @@ The publish command automatically reconnects to the inverter with exponential ba
 ### Running as a Service
 
 `make install-service` installs `lux publish` as a systemd user service
-(`../deploy/lux-publish.service`, settings in `~/.config/lux/publish.env`);
-`make deploy` installs a new build and restarts it. See the top-level
-README. A system unit, if you prefer one:
+(`../deploy/lux-publish.service`, settings in `~/.config/lux/publish.env`)
+on a machine with no lux publish unit; `make upgrade` puts a new build
+behind whichever unit runs it, system or user. See the top-level README. A
+system unit, if you prefer one:
 
 **systemd** (`/etc/systemd/system/lux-publish.service`):
 
