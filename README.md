@@ -34,9 +34,31 @@ bin/lux schedules
 [go/README.md](go/README.md) has every command, flag and environment
 variable, the MQTT topics, and a systemd unit for `lux publish`.
 
+## Upgrade on the server
+
+If `lux publish` already runs as a service, upgrade it in place from a
+checkout on the server:
+
+```bash
+scripts/upgrade.sh --dry-run    # what it found and what it would do
+scripts/upgrade.sh              # or: make -C go upgrade
+```
+
+It finds the systemd unit (system or user) whose command is `lux ...
+publish`, reads the binary, flags and `LUX_*` settings it uses (from
+`Environment=`, `EnvironmentFile=` and the command line), builds this
+checkout, swaps the new binary in at the path the unit already runs and at
+`~/.local/bin/lux` for the Conduit plugin, keeping the old one as
+`<path>.prev`, and restarts the unit. If the unit does not stay up it puts
+the old binary back and shows the log. The unit file and its settings are
+not touched. Last, it prints the Conduit entry filled in with the dongle
+address the service uses. `--binary PATH` installs a lux built elsewhere;
+`--unit NAME` picks the unit when it finds several; `--no-restart` leaves
+the service on the old binary until you restart it.
+
 ## Install on the server
 
-From `go/`, as the user Conduit runs as:
+For a new install, from `go/`, as the user Conduit runs as:
 
 ```bash
 make install            # lux to ~/.local/bin, used by you, the plugin and the service

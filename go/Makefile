@@ -4,7 +4,7 @@ OUTDIR := bin
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/jefflaplante/lux/cmd.Version=$(VERSION)
 
-.PHONY: build install install-service uninstall-service restart deploy status logs conduit-stanza \
+.PHONY: build install upgrade install-service uninstall-service restart deploy status logs conduit-stanza \
 	test test-race clean fmt fmt-check vet staticcheck ci lint help
 
 build: ## Build bin/lux
@@ -23,6 +23,9 @@ install: ## Build and install lux to ~/.local/bin (the plugin and the service bo
 	chmod 755 $(BINDIR)/.$(BINARY).new
 	mv -f $(BINDIR)/.$(BINARY).new $(BINDIR)/$(BINARY)
 	@$(BINDIR)/$(BINARY) conduit manifest >/dev/null && echo "installed $(BINDIR)/$(BINARY) ($(VERSION))"
+
+upgrade: ## Upgrade lux in place: find the unit running lux publish, keep its settings, swap the binary, restart
+	../scripts/upgrade.sh $(ARGS)
 
 install-service: install ## Install and start the lux publish user service (settings in ~/.config/lux/publish.env)
 	@mkdir -p $(UNITDIR) $(dir $(ENVFILE))
